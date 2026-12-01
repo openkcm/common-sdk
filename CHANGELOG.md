@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.23.1 (2026-12-01)
+
+## What's Changed
+* fix: add fips140 version information to status server response by @nnicora in https://github.com/openkcm/common-sdk/pull/354
+* fix(fingerprint): remove sensitive header values from debug log by @pabloszel11 in https://github.com/openkcm/common-sdk/pull/360
+* chore: add CODEOWNERS file by @cb80 in https://github.com/openkcm/common-sdk/pull/363
+* fix: expose and push metrics to OTLP collector with Prometheus and OTLP protocols by @nnicora in https://github.com/openkcm/common-sdk/pull/358
+* fix: improve the tests coverage of commonfs and commongpc and add new package commontls by @nnicora in https://github.com/openkcm/common-sdk/pull/343
+* fix(deps): bump the gomod-group group with 2 updates by @dependabot[bot] in https://github.com/openkcm/common-sdk/pull/364
+
+
+**Full Changelog**: https://github.com/openkcm/common-sdk/compare/v1.23.0...v1.23.1
+
 ## 1.23.0 (2026-11-25)
 
 ## What's Changed
