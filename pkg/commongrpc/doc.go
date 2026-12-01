@@ -11,7 +11,7 @@
 //
 //	cfg := &commoncfg.GRPCServer{
 //	    // ... set fields ...
-//	    Flags: commoncfg.GRPCServerFlags{
+//	    Flags: commoncfg.Flags{
 //	        Reflection: true,
 //	        Health:     true,
 //	    },
@@ -28,28 +28,29 @@
 //	        InitialCapacity: 2,
 //	        MaxCapacity:     10,
 //	    },
-//	    Attributes: commoncfg.GRPCKeepalive{
+//	    Attributes: commoncfg.GRPCClientAttributes{
 //	        KeepaliveTime:    10 * time.Second,
 //	        KeepaliveTimeout: 5 * time.Second,
 //	    },
 //	    SecretRef: &commoncfg.SecretRef{
 //	        Type: commoncfg.MTLSSecretType,
-//	        MTLS: commoncfg.MTLSSecret{ /* paths to certs */ },
+//	        MTLS: commoncfg.MTLS{ /* sources of the certificate, key and CAs */ },
 //	    },
 //	}
 //
-//	// Using a pooled client
+//	// A single connection whose mTLS credentials follow rotation on disk
+//	conn, err := commongrpc.NewDynamicClientConn(cfg, 2*time.Second)
+//	if err != nil {
+//	    log.Fatalf("failed to create the client: %v", err)
+//	}
+//	defer conn.Close()
+//	client := pb.NewMyServiceClient(conn)
+//
+//	// Or a pooled client
 //	myClient := NewMyServiceClient()
 //	if err := commongrpc.NewPooledClient(myClient, cfg); err != nil {
 //	    log.Fatalf("failed to init client: %v", err)
 //	}
-//
-//	// Or using a single client connection
-//	conn, err := commongrpc.NewClient(cfg)
-//	if err != nil {
-//	    log.Fatalf("failed to dial: %v", err)
-//	}
-//	defer conn.Close()
 //
 // # Features
 //
@@ -59,44 +60,15 @@
 //   - Optional gRPC reflection service (server)
 //   - Optional gRPC health service (server)
 //   - Connection pooling for clients
-//   - Secure (mTLS) and insecure transport credentials
+//   - Secure (mTLS) and insecure transport credentials, with mTLS credentials
+//     that follow certificate rotation on disk (NewDynamicClientConn)
 //
 // # Functions
 //
 //   - NewServer: Creates and configures a new gRPC server instance.
-//   - NewClient: Creates a single gRPC client connection.
+//   - NewClient: Creates a single gRPC client connection whose mTLS
+//     credentials are read once.
+//   - NewDynamicClientConn: Creates a single gRPC client connection whose mTLS
+//     credentials are reloaded when their files change (see DynamicClientConn).
 //   - NewPooledClient: Initializes a pooled gRPC client.
-//
-// # Function Documentation
-//
-// NewServer creates and configures a new gRPC server instance.
-//
-// It applies keepalive enforcement and server parameters, maximum receive message size,
-// and OpenTelemetry stats handlers. Additional grpc.ServerOption values can be provided.
-//
-// If reflection is enabled in the config, the server will register the reflection service.
-// If health checks are enabled, the server will register the gRPC health service.
-//
-// Parameters:
-//   - ctx: Context for logging and server setup
-//   - cfg: Pointer to GRPCServer configuration
-//   - serverOptions: Additional grpc.ServerOption values
-//
-// Returns:
-//   - *grpc.Server: The configured gRPC server instance
-//
-// NewClient creates a single gRPC client connection without pooling.
-// It configures transport credentials, keepalive parameters, telemetry
-// stats handlers, and applies any custom dial options.
-//
-// Returns an error if the configuration is invalid or the connection fails.
-//
-// NewPooledClient initializes a pooled gRPC client based on the provided
-// configuration. It applies transport security, keepalive parameters,
-// OpenTelemetry stats handlers, and any custom dial options.
-//
-// The client must implement the PooledClient interface to accept the
-// created pool. The function returns an error if the configuration is invalid
-// or if the pool cannot be created.
-
 package commongrpc

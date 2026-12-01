@@ -2,9 +2,9 @@ package otlp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
@@ -86,7 +86,9 @@ func WithShutdownComplete(shutdownComplete chan struct{}) Option {
 	}
 }
 
-// Init creates a registry, applies all options and startss the initialization.
+// Init configures W3C propagation and a tracer provider even when span export is
+// disabled. Enabled signals use their configured exporters. Call once at startup
+// and cancel ctx after request processing has drained to flush and stop providers.
 func Init(ctx context.Context,
 	appCfg *commoncfg.Application,
 	telCfg *commoncfg.Telemetry,
@@ -134,39 +136,29 @@ func (reg *registry) init(ctx context.Context) error {
 		return reg.abortInit(err)
 	}
 
-	if reg.telCfg.Traces.Enabled || reg.telCfg.Logs.Enabled ||
-		(reg.telCfg.Metrics.Enabled && !reg.telCfg.Metrics.Prometheus.Enabled) {
-		otel.SetTextMapPropagator(
-			propagation.NewCompositeTextMapPropagator(
-				propagation.TraceContext{},
-				propagation.Baggage{},
-			),
-		)
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{}, propagation.Baggage{},
+	))
 
-		go func() {
-			<-ctx.Done()
+	go func() {
+		<-ctx.Done()
 
-			// revert the default logger from the fan out multi logger to a standard logger
-			slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, nil)))
+		// Stop sending SDK shutdown logs into the exporter being shut down.
+		if reg.loggerProvider != nil {
+			slog.SetDefault(reg.logger)
+		}
 
-			// flush and shutdown all telemetry providers within a timeout
-			shutdownCtx, shutdownRelease := context.WithTimeout(ctx, DefShutdownTimeout)
-			defer shutdownRelease()
+		// Cancellation initiates shutdown; it must not cancel the final export.
+		shutdownCtx, release := context.WithTimeout(context.WithoutCancel(ctx), DefShutdownTimeout)
+		defer release()
 
-			reg.forceFlush(shutdownCtx)
+		reg.forceFlush(shutdownCtx)
+		slogctx.Info(shutdownCtx, "Completed graceful shutdown of telemetries")
 
-			slogctx.Info(ctx, "Completed graceful shutdown of telemetries")
-
-			// signal that the shutdown is complete
-			if reg.shutdownComplete != nil {
-				close(reg.shutdownComplete)
-			}
-		}()
-	} else {
 		if reg.shutdownComplete != nil {
 			close(reg.shutdownComplete)
 		}
-	}
+	}()
 
 	return nil
 }
@@ -174,6 +166,11 @@ func (reg *registry) init(ctx context.Context) error {
 // abortInit is called when an error occurs during initialization.
 // It closes the shutdownComplete channel if it was set, and returns the error.
 func (reg *registry) abortInit(err error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), DefShutdownTimeout)
+	defer cancel()
+
+	reg.forceFlush(ctx)
+
 	if reg.shutdownComplete != nil {
 		close(reg.shutdownComplete)
 	}
@@ -259,39 +256,35 @@ func (reg *registry) initResource(ctx context.Context) error {
 
 // initTrace initializes the OpenTelemetry trace provider for the application.
 func (reg *registry) initTrace(ctx context.Context) error {
-	if !reg.telCfg.Traces.Enabled {
-		return nil
-	}
+	opts := []trace.TracerProviderOption{trace.WithResource(reg.res)}
+	if reg.telCfg.Traces.Enabled {
+		slogctx.Info(ctx, "Starting traces telemetry ...")
 
-	slogctx.Info(ctx, "Starting traces telemetry ...")
+		var (
+			exporter *otlptrace.Exporter
+			err      error
+		)
 
-	var option trace.TracerProviderOption
+		switch reg.telCfg.Traces.Protocol {
+		case commoncfg.GRPCProtocol:
+			exporter, err = initTraceGrpcExporter(ctx, reg.telCfg)
+		case commoncfg.HTTPProtocol:
+			exporter, err = initTraceHTTPExporter(ctx, reg.telCfg)
+		default:
+			return fmt.Errorf("unsupported trace protocol: %s", reg.telCfg.Traces.Protocol)
+		}
 
-	switch reg.telCfg.Traces.Protocol {
-	case commoncfg.GRPCProtocol:
-		exporter, err := initTraceGrpcExporter(ctx, reg.telCfg)
 		if err != nil {
 			return err
 		}
 
-		option = trace.WithBatcher(exporter, trace.WithBatchTimeout(DefBatchTimeout))
-	case commoncfg.HTTPProtocol:
-		exporter, err := initTraceHTTPExporter(ctx, reg.telCfg)
-		if err != nil {
-			return err
-		}
-
-		option = trace.WithBatcher(exporter, trace.WithBatchTimeout(DefBatchTimeout))
+		opts = append(opts, trace.WithBatcher(exporter, trace.WithBatchTimeout(DefBatchTimeout)))
 	}
 
-	reg.traceProvider = trace.NewTracerProvider(
-		option,
-		trace.WithResource(reg.res),
-		trace.WithSampler(trace.AlwaysSample()),
-	)
+	// Use the OTel default sampler: parent decisions are retained and new roots
+	// are sampled. A provider without an exporter still creates correlation IDs.
+	reg.traceProvider = trace.NewTracerProvider(opts...)
 	otel.SetTracerProvider(reg.traceProvider)
-
-	slogctx.Info(ctx, "Started successfully traces telemetry")
 
 	return nil
 }
@@ -391,54 +384,59 @@ func initTraceHTTPExporter(ctx context.Context, cfg *commoncfg.Telemetry) (*otlp
 	)
 }
 
-// initMetric initializes Prometheus metrics using chosen protocol.
+// initMetric installs the global meter provider with one reader per enabled
+// destination, so the same metrics can be exposed and exported at once:
+//   - metrics.prometheus.enabled: exposed for Prometheus to scrape on the status
+//     server's /metrics endpoint.
+//   - metrics.protocol (grpc or http): pushed periodically to the OTLP
+//     collector.
+//
+// Every measurement reaches each reader, and each reader aggregates on its own,
+// with its own temporality: cumulative for Prometheus, delta for OTLP over HTTP.
 func (reg *registry) initMetric(ctx context.Context) error {
 	if !reg.telCfg.Metrics.Enabled {
 		return nil
 	}
 
-	if reg.telCfg.Metrics.Prometheus.Enabled {
-		prometheusExporter, err := prometheus.New()
-		if err != nil {
-			return err
-		}
-
-		reg.meterProvider = metric.NewMeterProvider(
-			metric.WithResource(reg.res),
-			metric.WithReader(prometheusExporter),
-		)
-		otel.SetMeterProvider(reg.meterProvider)
-
-		return nil
+	if !reg.telCfg.Metrics.Prometheus.Enabled && reg.telCfg.Metrics.Protocol == "" {
+		return errors.New("metrics are enabled without a destination: enable metrics.prometheus or set metrics.protocol")
 	}
 
 	slogctx.Info(ctx, "Starting meters telemetry ...")
 
-	var periodicReader *metric.PeriodicReader
-
-	switch reg.telCfg.Metrics.Protocol {
-	case commoncfg.GRPCProtocol:
-		exporter, err := initMetricGrpcExporter(ctx, reg.telCfg)
-		if err != nil {
-			return err
-		}
-
-		periodicReader = metric.NewPeriodicReader(exporter, metric.WithInterval(DefPeriodicReaderInterval))
-	case commoncfg.HTTPProtocol:
-		exporter, err := initMetricHTTPExporter(ctx, reg.telCfg)
-		if err != nil {
-			return err
-		}
-
-		periodicReader = metric.NewPeriodicReader(exporter, metric.WithInterval(DefPeriodicReaderInterval))
+	opts := []metric.Option{
+		metric.WithResource(reg.res),
+		metric.WithExemplarFilter(exemplar.AlwaysOnFilter),
 	}
 
-	opts := make([]metric.Option, 0, 3)
-	opts = append(opts,
-		metric.WithResource(reg.res),
-		metric.WithReader(periodicReader),
-		metric.WithExemplarFilter(exemplar.AlwaysOnFilter),
-	)
+	var otlpReader metric.Reader
+
+	if reg.telCfg.Metrics.Protocol != "" {
+		var err error
+
+		otlpReader, err = reg.initMetricOTLPReader(ctx)
+		if err != nil {
+			return err
+		}
+
+		opts = append(opts, metric.WithReader(otlpReader))
+	}
+
+	// Created last: the exporter registers itself in the default Prometheus
+	// registry, where it must not be left behind without a meter provider.
+	if reg.telCfg.Metrics.Prometheus.Enabled {
+		prometheusExporter, err := prometheus.New()
+		if err != nil {
+			// The OTLP reader already runs its export loop: stop it.
+			if otlpReader != nil {
+				_ = otlpReader.Shutdown(ctx)
+			}
+
+			return err
+		}
+
+		opts = append(opts, metric.WithReader(prometheusExporter))
+	}
 
 	reg.meterProvider = metric.NewMeterProvider(opts...)
 	otel.SetMeterProvider(reg.meterProvider)
@@ -452,6 +450,30 @@ func (reg *registry) initMetric(ctx context.Context) error {
 	slogctx.Info(ctx, "Started successfully meters telemetry")
 
 	return nil
+}
+
+// initMetricOTLPReader returns a reader pushing metrics to the OTLP collector
+// with the configured protocol.
+func (reg *registry) initMetricOTLPReader(ctx context.Context) (metric.Reader, error) {
+	var (
+		exporter metric.Exporter
+		err      error
+	)
+
+	switch reg.telCfg.Metrics.Protocol {
+	case commoncfg.GRPCProtocol:
+		exporter, err = initMetricGrpcExporter(ctx, reg.telCfg)
+	case commoncfg.HTTPProtocol:
+		exporter, err = initMetricHTTPExporter(ctx, reg.telCfg)
+	default:
+		return nil, fmt.Errorf("unsupported metric protocol: %s", reg.telCfg.Metrics.Protocol)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return metric.NewPeriodicReader(exporter, metric.WithInterval(DefPeriodicReaderInterval)), nil
 }
 
 // initMetricGrpcExporter initializes metrics gRPC exporter.
