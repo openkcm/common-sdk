@@ -1,40 +1,3 @@
-// Package commongrpc provides helpers for creating and managing gRPC clients
-// with support for connection pooling, telemetry instrumentation, keepalive
-// configuration, and secure or insecure transport credentials (including mTLS).
-//
-// It is designed to integrate with the common configuration model (commoncfg),
-// connection pooling (grpcpool), and OpenTelemetry stats handlers (otlp).
-//
-// Typical usage:
-//
-//	cfg := &commoncfg.GRPCClient{
-//	    Address: "localhost:50051",
-//	    Pool: commoncfg.GRPCPool{
-//	        InitialCapacity: 2,
-//	        MaxCapacity:     10,
-//	    },
-//	    Attributes: commoncfg.GRPCKeepalive{
-//	        KeepaliveTime:    10 * time.Second,
-//	        KeepaliveTimeout: 5 * time.Second,
-//	    },
-//	    SecretRef: &commoncfg.SecretRef{
-//	        Type: commoncfg.MTLSSecretType,
-//	        MTLS: commoncfg.MTLSSecret{ /* paths to certs */ },
-//	    },
-//	}
-//
-//	// Using a pooled client
-//	myClient := NewMyServiceClient()
-//	if err := commongrpc.NewPooledClient(myClient, cfg); err != nil {
-//	    log.Fatalf("failed to init client: %v", err)
-//	}
-//
-//	// Or using a single client connection
-//	conn, err := commongrpc.NewClient(cfg)
-//	if err != nil {
-//	    log.Fatalf("failed to dial: %v", err)
-//	}
-//	defer conn.Close()
 package commongrpc
 
 import (
@@ -76,11 +39,12 @@ type PooledClient interface {
 // created pool. The function returns an error if the configuration is invalid
 // or if the pool cannot be created.
 //
+// Each pooled connection reads the mTLS credentials when it is created, so
+// connections replaced by the pool pick up rotated files.
+//
 // Example:
 //
-//	err := commongrpc.NewPooledClient(myClient, cfg,
-//	    grpc.WithBlock(),
-//	)
+//	err := commongrpc.NewPooledClient(myClient, cfg)
 func NewPooledClient(client PooledClient, cfg *commoncfg.GRPCClient, dialOptions ...grpc.DialOption) error {
 	clientPool, err := grpcpool.New(
 		func() (*grpc.ClientConn, error) {
@@ -104,11 +68,17 @@ func NewPooledClient(client PooledClient, cfg *commoncfg.GRPCClient, dialOptions
 // It configures transport credentials, keepalive parameters, telemetry
 // stats handlers, retry mechanism and applies any custom dial options.
 //
-// Returns an error if the configuration is invalid or the connection fails.
+// Like grpc.NewClient, it does not connect: the connection is established on
+// the first RPC, so dial options that wait for a connection, such as
+// grpc.WithBlock, have no effect. It returns an error if the configuration is
+// invalid or the credentials cannot be loaded.
+//
+// The mTLS credentials are read once; to follow certificate rotation on
+// disk, use NewDynamicClientConn.
 //
 // Example:
 //
-//	conn, err := commongrpc.NewClient(cfg, grpc.WithBlock())
+//	conn, err := commongrpc.NewClient(cfg)
 //	if err != nil {
 //	    log.Fatal(err)
 //	}

@@ -133,7 +133,9 @@ func (id *identity) problems(now time.Time) []problem {
 		problems = append(problems, problemLeafNotYetValid)
 	}
 
-	if len(leaf.ExtKeyUsage) > 0 &&
+	// As in crypto/x509, an extended key usage extension restricts the
+	// certificate even when it lists only purposes x509 does not know.
+	if (len(leaf.ExtKeyUsage) > 0 || len(leaf.UnknownExtKeyUsage) > 0) &&
 		!slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageClientAuth) &&
 		!slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageAny) {
 		problems = append(problems, problemNotForClientAuth)

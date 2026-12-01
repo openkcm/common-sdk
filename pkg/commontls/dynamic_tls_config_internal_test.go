@@ -9,8 +9,11 @@ import (
 	"crypto/x509"
 	"math/big"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/openkcm/common-sdk/pkg/commoncfg"
 )
 
 func TestIsFIPSAllowedChain(t *testing.T) {
@@ -56,4 +59,22 @@ func TestIsFIPSAllowedChain(t *testing.T) {
 			assert.Equal(t, tt.want, isFIPSAllowedChain(tt.chain))
 		})
 	}
+}
+
+// The notifier starts before the first credentials are loaded, so a file
+// change can queue a reload behind start. If start then fails, that reload
+// can run before Close marks the configuration closed, with no credentials
+// active yet. It must do nothing rather than panic in the notifier.
+func TestRefreshWithoutActiveCredentials(t *testing.T) {
+	t.Parallel()
+
+	d := &DynamicTLSConfig{
+		mtls:     &commoncfg.MTLS{},
+		now:      time.Now,
+		stop:     make(chan struct{}),
+		logState: make(map[string]string),
+	}
+
+	assert.NotPanics(t, d.refresh)
+	assert.Nil(t, d.active.Load())
 }

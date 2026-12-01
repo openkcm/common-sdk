@@ -427,11 +427,13 @@ func (d *DynamicTLSConfig) refresh() {
 	d.refreshMu.Lock()
 	defer d.refreshMu.Unlock()
 
-	if d.closed.Load() {
+	// active is nil only when start failed to load the first credentials and
+	// a file change queued this reload before Close marked d closed.
+	active := d.active.Load()
+	if d.closed.Load() || active == nil {
 		return
 	}
 
-	active := d.active.Load()
 	next := *active
 	now := d.now()
 

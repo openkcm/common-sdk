@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -199,6 +200,20 @@ func TestIdentityRotationIsValidated(t *testing.T) {
 
 				f.rotateClient(t, f.clientCA, "client-v2", elliptic.P256(),
 					func(c *x509.Certificate) { c.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth} })
+			},
+			wantActive: "client-v1",
+		},
+		{
+			// crypto/x509 restricts a certificate whose extended key usage
+			// lists only purposes it does not know, so servers reject it.
+			name: "certificate for an unknown purpose only",
+			write: func(t *testing.T, f *fixture) {
+				t.Helper()
+
+				f.rotateClient(t, f.clientCA, "client-v2", elliptic.P256(), func(c *x509.Certificate) {
+					c.ExtKeyUsage = nil
+					c.UnknownExtKeyUsage = []asn1.ObjectIdentifier{{1, 3, 6, 1, 4, 1, 99999, 1}}
+				})
 			},
 			wantActive: "client-v1",
 		},
