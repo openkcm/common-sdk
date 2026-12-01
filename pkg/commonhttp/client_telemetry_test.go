@@ -209,7 +209,7 @@ func TestHTTPClientMetricsUseCallerLabels(t *testing.T) {
 	caller := &otelhttp.Labeler{}
 	caller.Add(attribute.String("operation", "introspection"))
 	original := caller.Get()
-	ctx := otelhttp.ContextWithLabeler(t.Context(), caller)
+	ctx := otelhttp.ContextWithClientLabeler(t.Context(), caller)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/fail" {
