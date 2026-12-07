@@ -27,8 +27,10 @@ import (
 
 const (
 	durationMetric = "http.client.request.duration"
-	bodySizeMetric = "http.client.request.body.size"
 )
+
+// Note: http.client.request.body.size is opt-in since otelhttp v0.73.0.
+// It requires OTEL_GO_X_HTTP_METRICS_OPTIN=http.client.request.body.size.
 
 func setupMetrics(t *testing.T) *sdkmetric.ManualReader {
 	t.Helper()
@@ -129,7 +131,7 @@ func TestHTTPClientTelemetryMetrics(t *testing.T) {
 			require.NoError(t, err)
 
 			points := collectPoints(t, reader)
-			assert.Len(t, points, 2, "only the duration and request body size histograms")
+			assert.Len(t, points, 1, "only the duration histogram (body size is opt-in since otelhttp v0.73.0)")
 
 			for name, metricPoints := range points {
 				for _, point := range metricPoints {
@@ -143,15 +145,13 @@ func TestHTTPClientTelemetryMetrics(t *testing.T) {
 				}
 			}
 
-			for _, name := range []string{durationMetric, bodySizeMetric} {
-				require.Len(t, points[name], 1, name)
-				assert.EqualValues(t, 1, points[name][0].count, "each attempt records %s exactly once across all scopes", name)
-			}
+			require.Len(t, points[durationMetric], 1, durationMetric)
+			assert.EqualValues(t, 1, points[durationMetric][0].count, "each attempt records %s exactly once across all scopes", durationMetric)
 
 			duration := points[durationMetric][0].attrs
 			assertAttr(t, duration, "http.request.method", "GET")
 			assertAttr(t, duration, "server.address", target.Hostname())
-			assertAttr(t, duration, "url.scheme", "http")
+			// Note: url.scheme is opt-in since otelhttp v0.73.0 via OTEL_GO_X_HTTP_METRIC_ATTRIBUTES_OPTIN
 			serverPort, ok := duration.Value("server.port")
 			require.True(t, ok)
 			assert.EqualValues(t, port, serverPort.AsInt64())
@@ -196,10 +196,9 @@ func TestHTTPClientMetricsIgnoreURLPath(t *testing.T) {
 
 	points := collectPoints(t, reader)
 
-	for _, name := range []string{durationMetric, bodySizeMetric} {
-		require.Len(t, points[name], 1, "distinct paths must not add %s series", name)
-		assert.EqualValues(t, requests, points[name][0].count, name)
-	}
+	// Only check duration metric; body size is opt-in since otelhttp v0.73.0
+	require.Len(t, points[durationMetric], 1, "distinct paths must not add %s series", durationMetric)
+	assert.EqualValues(t, requests, points[durationMetric][0].count, durationMetric)
 }
 
 // Labels a caller puts on its client Labeler must reach the client metrics,
