@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.0 (2026-12-07)
+
+## What's Changed
+* fix: pin actions to SHA by @cb80 in https://github.com/openkcm/common-sdk/pull/366
+* fix: bump otel semantic conventions by @cb80 in https://github.com/openkcm/common-sdk/pull/368
+* feat: data events by @alienvspredator in https://github.com/openkcm/common-sdk/pull/367
+
+
+**Full Changelog**: https://github.com/openkcm/common-sdk/compare/v1.23.1...v1.24.0
+
 ## 1.23.1 (2026-12-01)
 
 ## What's Changed
