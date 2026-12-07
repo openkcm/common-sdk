@@ -173,6 +173,10 @@ additionalProperties: |
 | `unauthenticatedRequest` |                                    `NewUnauthenticatedRequestEvent(metadata EventMetadata)`                                     |
 | `unauthorizedRequest`    |                      `NewUnauthorizedRequestEvent(metadata EventMetadata, resource string, action string)`                      |
 | `accessGranted`          |                       `NewAccessGrantedEvent(metadata EventMetadata, resource, action string, value any)`                       |
+| `dataCreate` | `NewDataCreateEvent(metadata EventMetadata, objectID, objectType string, value any)` |
+| `dataRead` | `NewDataReadEvent(metadata EventMetadata, objectID, objectType, channelID, channelType string, value any)` |
+| `dataUpdate` | `NewDataUpdateEvent(metadata EventMetadata, objectID, objectType string, oldValue, newValue any)` |
+| `dataDelete` | `NewDataDeleteEvent(metadata EventMetadata, objectID, objectType string, value any)` |
 | `dppDataCreate`          |   `NewDppDataCreateEvent(metadata EventMetadata, objectID, objectType, dataSubjectID, dataSubjectType string, value any)`       |
 | `dppDataDelete`          |   `NewDppDataDeleteEvent(metadata EventMetadata, objectID, objectType, dataSubjectID, dataSubjectType string, value any)`       |
 
