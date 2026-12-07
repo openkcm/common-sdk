@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 )
 
 const instrumentationName = "github.com/openkcm/common-sdk/pkg/commonhttp"
@@ -29,7 +29,7 @@ const instrumentationName = "github.com/openkcm/common-sdk/pkg/commonhttp"
 // url.template or an operation name, with an otelhttp.Labeler attached by
 // otelhttp.ContextWithClientLabeler. The Labeler is read, never modified. A
 // server-side Labeler (otelhttp.ContextWithLabeler) is not used.
-func newTelemetryTransport(next http.RoundTripper) *otelhttp.Transport {
+func newTelemetryTransport(next http.RoundTripper) http.RoundTripper {
 	return otelhttp.NewTransport(next,
 		// Required: without it, otelhttp takes the tracer from the parent span,
 		// and a parent known only from incoming headers has a no-op one, so no
