@@ -462,6 +462,61 @@ func NewAccessGrantedEvent(metadata EventMetadata, resource, action string, valu
 	return createEvent(m)
 }
 
+// NewDataCreateEvent creates a general data creation event with an optional value.
+func NewDataCreateEvent(metadata EventMetadata, objectID, objectType string, value any) (plog.Logs, error) {
+	if !hasValues(objectType) {
+		return plog.Logs{}, errEventCreation
+	}
+
+	m := newEventProperties(objectID, DataCreateEvent, metadata)
+	m[ObjectTypeKey] = objectType
+	m[ValueKey] = value
+
+	return createEvent(m)
+}
+
+// NewDataReadEvent creates a general data access event with an optional value.
+func NewDataReadEvent(metadata EventMetadata, objectID, objectType, channelID, channelType string, value any) (plog.Logs, error) {
+	if !hasValues(objectType, channelID, channelType) {
+		return plog.Logs{}, errEventCreation
+	}
+
+	m := newEventProperties(objectID, DataReadEvent, metadata)
+	m[ObjectTypeKey] = objectType
+	m[ChannelIDKey] = channelID
+	m[ChannelTypeKey] = channelType
+	m[ValueKey] = value
+
+	return createEvent(m)
+}
+
+// NewDataUpdateEvent creates a general data modification event with optional old and new values.
+func NewDataUpdateEvent(metadata EventMetadata, objectID, objectType string, oldValue, newValue any) (plog.Logs, error) {
+	if !hasValues(objectType) {
+		return plog.Logs{}, errEventCreation
+	}
+
+	m := newEventProperties(objectID, DataUpdateEvent, metadata)
+	m[ObjectTypeKey] = objectType
+	m[OldValueKey] = oldValue
+	m[NewValueKey] = newValue
+
+	return createEvent(m)
+}
+
+// NewDataDeleteEvent creates a general data deletion event with an optional value.
+func NewDataDeleteEvent(metadata EventMetadata, objectID, objectType string, value any) (plog.Logs, error) {
+	if !hasValues(objectType) {
+		return plog.Logs{}, errEventCreation
+	}
+
+	m := newEventProperties(objectID, DataDeleteEvent, metadata)
+	m[ObjectTypeKey] = objectType
+	m[ValueKey] = value
+
+	return createEvent(m)
+}
+
 func NewDppDataCreateEvent(metadata EventMetadata, objectID, objectType, dataSubjectID, dataSubjectType string, value any) (plog.Logs, error) {
 	if !hasValues(objectType, dataSubjectID, dataSubjectType) {
 		return plog.Logs{}, errEventCreation

@@ -3,6 +3,10 @@ package otlpaudit
 import "slices"
 
 const (
+	DataCreateEvent             = "dataCreate"
+	DataReadEvent               = "dataRead"
+	DataUpdateEvent             = "dataUpdate"
+	DataDeleteEvent             = "dataDelete"
 	ConfigCreateEvent           = "configurationCreate"
 	ConfigReadEvent             = "configurationRead"
 	ConfigUpdateEvent           = "configurationUpdate"
