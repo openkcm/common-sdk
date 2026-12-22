@@ -21,9 +21,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
@@ -580,6 +583,98 @@ func Test_OTLP_Init_Metric_PrometheusAndOTLP(t *testing.T) {
 	require.True(t, slices.ContainsFunc(exported, func(payload []byte) bool {
 		return bytes.Contains(payload, []byte("test.dual.requests"))
 	}), "the collector did not receive test.dual.requests")
+}
+
+// Test_OTLP_Init_Metric_CardinalityLimit checks that WithMetricCardinalityLimit
+// reaches the meter provider: above the limit an instrument folds into the overflow
+// series, below it every series is kept, and without the option the default of the
+// OpenTelemetry SDK (2000) applies.
+func Test_OTLP_Init_Metric_CardinalityLimit(t *testing.T) {
+	const (
+		sdkDefault = 2000
+		recorded   = sdkDefault + 500
+	)
+
+	tests := []struct {
+		name         string
+		options      []otlp.Option
+		wantSeries   int
+		wantOverflow bool
+	}{
+		{name: "default", wantSeries: sdkDefault, wantOverflow: true},
+		{
+			name:         "below the default",
+			options:      []otlp.Option{otlp.WithMetricCardinalityLimit(10)},
+			wantSeries:   10,
+			wantOverflow: true,
+		},
+		{
+			name:       "above the default",
+			options:    []otlp.Option{otlp.WithMetricCardinalityLimit(2 * recorded)},
+			wantSeries: recorded,
+		},
+		{
+			name:       "no limit",
+			options:    []otlp.Option{otlp.WithMetricCardinalityLimit(0)},
+			wantSeries: recorded,
+		},
+		{
+			name: "the last one wins",
+			options: []otlp.Option{
+				otlp.WithMetricCardinalityLimit(10),
+				otlp.WithMetricCardinalityLimit(20),
+			},
+			wantSeries:   20,
+			wantOverflow: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The exporter registers itself in the default Prometheus registry: one of
+			// its own per case, so that a case does not serve the series of another.
+			registerer, gatherer := prometheus.DefaultRegisterer, prometheus.DefaultGatherer
+			registry := prometheus.NewRegistry()
+			prometheus.DefaultRegisterer, prometheus.DefaultGatherer = registry, registry
+
+			t.Cleanup(func() {
+				prometheus.DefaultRegisterer, prometheus.DefaultGatherer = registerer, gatherer
+			})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			stopped := make(chan struct{})
+			appCfg := &config.Application{Name: "test-service", BuildInfo: config.BuildInfo{Component: config.Component{Version: "1.0.0"}}}
+			telCfg := &config.Telemetry{
+				Metrics: config.Metric{Enabled: true, Prometheus: config.Prometheus{Enabled: true}},
+			}
+
+			options := append([]otlp.Option{otlp.WithShutdownComplete(stopped)}, tt.options...)
+			require.NoError(t, otlp.Init(ctx, appCfg, telCfg, &config.Logger{}, options...))
+
+			defer func() {
+				cancel()
+				<-stopped
+			}()
+
+			provider, ok := otel.GetMeterProvider().(*sdkmetric.MeterProvider)
+			require.True(t, ok, "otlp.Init did not install an SDK meter provider")
+
+			counter, err := provider.Meter("otlp-test").Int64Counter("test.cardinality")
+			require.NoError(t, err)
+
+			for i := range recorded {
+				counter.Add(t.Context(), 1, metric.WithAttributes(attribute.Int("series", i)))
+			}
+
+			rec := httptest.NewRecorder()
+			promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).
+				ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+			page := rec.Body.String()
+			require.Equal(t, tt.wantSeries, strings.Count(page, "\ntest_cardinality_total{"))
+			require.Equal(t, tt.wantOverflow, strings.Contains(page, `otel_metric_overflow="true"`))
+		})
+	}
 }
 
 // generatePEMs generates cert, key, and CA in PEM format.
