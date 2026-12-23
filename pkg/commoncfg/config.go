@@ -253,9 +253,19 @@ type TLSAttributes struct {
 type Audit struct {
 	Endpoint string `yaml:"endpoint" json:"endpoint" mapstructure:"endpoint"`
 
+	// Protocol specifies the transport protocol: "http" (default) or "grpc".
+	Protocol Protocol `yaml:"protocol" json:"protocol" mapstructure:"protocol"`
+
+	// HTTPClient is used when Protocol is "http" or empty.
 	HTTPClient HTTPClient `yaml:"httpClient" json:"httpClient" mapstructure:"httpClient"`
 
-	// Optional set of additional properties to be added to OTLP log object. Must be added as a literal string to maintain casing.
+	// GRPCClient is used when Protocol is "grpc".
+	GRPCClient *GRPCClient `yaml:"grpcClient" json:"grpcClient" mapstructure:"grpcClient"`
+
+	// Metadata is a YAML string of key-value pairs added to every audit event's metadata map.
+	Metadata string `yaml:"metadata" json:"metadata" mapstructure:"metadata"`
+
+	// Deprecated: Use Metadata instead. AdditionalProperties is kept for backward compatibility.
 	AdditionalProperties string `yaml:"additionalProperties" json:"additionalProperties" mapstructure:"additionalProperties"`
 }
 
