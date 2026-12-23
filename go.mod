@@ -6,7 +6,7 @@ require (
 	github.com/Dynatrace/OneAgent-SDK-for-Go v1.1.0
 	github.com/XSAM/otelsql v0.44.0
 	github.com/avast/retry-go/v5 v5.1.1
-	github.com/creasty/defaults v1.11.0
+	github.com/creasty/defaults v1.11.1
 	github.com/envoyproxy/go-control-plane/envoy v1.40.1-0.20261014170222-9c4befd3c419
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-jose/go-jose/v4 v4.1.9
@@ -22,7 +22,7 @@ require (
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
 	github.com/thomaspoignant/go-feature-flag v1.59.1
-	github.com/thomaspoignant/go-feature-flag/modules/core v0.8.2
+	github.com/thomaspoignant/go-feature-flag/modules/core v0.8.4
 	github.com/veqryn/slog-context v0.9.0
 	go.opentelemetry.io/collector/pdata v1.73.0
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
@@ -55,7 +55,7 @@ require (
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
-	github.com/diegoholiveira/jsonlogic/v3 v3.10.2 // indirect
+	github.com/diegoholiveira/jsonlogic/v3 v3.11.3 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
