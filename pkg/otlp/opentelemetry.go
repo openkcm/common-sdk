@@ -60,6 +60,9 @@ type registry struct {
 
 	logger           *slog.Logger
 	shutdownComplete chan struct{}
+
+	// meterOptions are the caller's options for the meter provider, applied after the SDK's own.
+	meterOptions []metric.Option
 }
 
 type Option func(*registry)
@@ -83,6 +86,21 @@ func WithShutdownComplete(shutdownComplete chan struct{}) Option {
 		}
 
 		reg.shutdownComplete = shutdownComplete
+	}
+}
+
+// WithMetricCardinalityLimit sets how many series the meter provider keeps for
+// each instrument in one collection. Measurements for further attribute sets are
+// added to a single overflow series, labelled otel.metric.overflow="true", which
+// loses their attributes. Without this option the OpenTelemetry SDK's default of
+// 2000 applies. Zero or a negative limit removes the bound: use it only when every
+// attribute of every instrument is bounded by the application itself.
+//
+// The limit applies to every instrument on every reader, including the Go runtime
+// and otelhttp/otelgrpc instruments. It has no effect while metrics are disabled.
+func WithMetricCardinalityLimit(limit int) Option {
+	return func(reg *registry) {
+		reg.meterOptions = append(reg.meterOptions, metric.WithCardinalityLimit(limit))
 	}
 }
 
@@ -437,6 +455,8 @@ func (reg *registry) initMetric(ctx context.Context) error {
 
 		opts = append(opts, metric.WithReader(prometheusExporter))
 	}
+
+	opts = append(opts, reg.meterOptions...)
 
 	reg.meterProvider = metric.NewMeterProvider(opts...)
 	otel.SetMeterProvider(reg.meterProvider)

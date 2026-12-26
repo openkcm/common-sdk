@@ -79,7 +79,10 @@ HTTP client metrics carry no URL path. Paths often hold identifiers, and every
 distinct path would add a series to **http.client.request.duration** and
 **http.client.request.body.size** until the SDK's limit of 2000 series per
 instrument sends further measurements to a single overflow series. With the
-Prometheus reader, that state lasts until the process restarts. To break metrics
+Prometheus reader, that state lasts until the process restarts. A service whose
+own instruments legitimately need more series sets the limit with
+**otlp.WithMetricCardinalityLimit**, sized from its configuration; the limit
+applies to every instrument. To break metrics
 down further, add bounded labels, such as **url.template** or an operation name,
 to an **otelhttp.Labeler** attached with **otelhttp.ContextWithClientLabeler**.
 The client reads that Labeler and never modifies it. A server-side Labeler,
